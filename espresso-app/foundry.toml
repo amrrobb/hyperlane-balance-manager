@@ -2,5 +2,34 @@
 src = "src"
 out = "out"
 libs = ["lib"]
+remappings = [
+    "forge-std/=lib/forge-std/src/",
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+    "@hyperlane-xyz/=lib/hyperlane-monorepo/solidity/contracts/"
+]
+
+[profile.ci]
+src = "src"
+out = "out"
+libs = ["lib"]
+remappings = [
+    "forge-std/=lib/forge-std/src/",
+    "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+    "@hyperlane-xyz/=lib/hyperlane-monorepo/solidity/contracts/"
+]
+
+# RPC configurations
+[rpc_endpoints]
+rari_testnet = "https://rari.caff.testnet.espresso.network"
+appchain_testnet = "https://appchain.caff.testnet.espresso.network"
+
+[fmt]
+bracket_spacing = false
+int_types = "long"
+line_length = 100
+multiline_func_header = "params_first"
+number_underscore = "thousands"
+quote_style = "double"
+tab_width = 4
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
