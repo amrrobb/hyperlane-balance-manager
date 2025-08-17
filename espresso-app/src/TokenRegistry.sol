@@ -231,16 +231,16 @@ contract TokenRegistry is Ownable {
         address syntheticToken,
         uint32 chainId
     ) external view returns (uint256 rate, uint8 sourceDecimals, uint8 syntheticDecimals) {
-        TokenMapping memory mapping = mappings[syntheticToken][chainId];
-        if (mapping.sourceToken == address(0)) {
+        TokenMapping memory tokenMapping = mappings[syntheticToken][chainId];
+        if (tokenMapping.sourceToken == address(0)) {
             revert TokenMappingNotExists(syntheticToken, chainId);
         }
-        if (!mapping.isActive) {
+        if (!tokenMapping.isActive) {
             revert MappingNotActive(syntheticToken, chainId);
         }
 
-        sourceDecimals = mapping.sourceDecimals;
-        syntheticDecimals = mapping.syntheticDecimals;
+        sourceDecimals = tokenMapping.sourceDecimals;
+        syntheticDecimals = tokenMapping.syntheticDecimals;
         
         if (sourceDecimals > syntheticDecimals) {
             rate = 10 ** (sourceDecimals - syntheticDecimals);

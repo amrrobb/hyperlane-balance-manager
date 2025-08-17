@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.20;
+
+/*
+ * DEPRECATED TEST FILE - COMMENTED OUT TO AVOID COMPILATION ISSUES
+ * This test was for the old SyntheticTokenBridge architecture
+ * New tests are in GTXIntegration.t.sol
+ */
+
+/*
+import {Test, console} from "forge-std/Test.sol";
+// import {SyntheticTokenBridge} from "../../src/deprecated/SyntheticTokenBridge.sol";
+// import {SyntheticToken} from "../src/SyntheticToken.sol";
+// import {SyntheticTokenFactory} from "../src/SyntheticTokenFactory.sol";
+// import {TokenRegistry} from "../src/TokenRegistry.sol";
+// import {HelperTestnet} from "../src/HelperTestnet.sol";
+// import {MockERC20} from "../src/mock/MockERC20.sol";
+// 
+// // Enhanced Mock Mailbox that can simulate cross-chain message delivery
+// contract IntegrationMockMailbox {
+//     uint32 public immutable localDomain;
+//     
+//     struct Message {
+//         uint32 origin;
+//         bytes32 sender;
+//         bytes messageBody;
+//         address recipient;
+//     }
+//     
+//     Message[] public messages;
+//     bytes32 public nextMessageId;
+//     
+//     constructor(uint32 _localDomain) {
+//         localDomain = _localDomain;
+//         nextMessageId = keccak256("integration-test-message");
+//     }
+//     
+//     function dispatch(
+//         uint32 destinationDomain,
+//         bytes32 recipientAddress,
+//         bytes calldata messageBody
+//     ) external returns (bytes32 messageId) {
+//         // Store message for manual delivery
+//         messages.push(Message({
+//             origin: localDomain,
+//             sender: bytes32(uint256(uint160(msg.sender))),
+//             messageBody: messageBody,
+//             recipient: address(uint160(uint256(recipientAddress)))
+//         }));
+//         
+//         messageId = nextMessageId;
+//         nextMessageId = keccak256(abi.encodePacked(nextMessageId, block.timestamp));
+//         return messageId;
+//     }
+//     
+//     // Simulate cross-chain message delivery
+//     function deliverMessage(uint256 messageIndex, address targetBridge) external {
+//         require(messageIndex < messages.length, "Invalid message index");
+//         Message memory message = messages[messageIndex];
+//         
+//         SyntheticTokenBridge(targetBridge).handle(
+//             message.origin,
+//             message.sender,
+//             message.messageBody
+//         );
+//     }
+//     
+//     function getMessagesLength() external view returns (uint256) {
+//         return messages.length;
+//     }
+// }
+// 
+// contract CrossChainIntegrationTest is Test {
+//     // Chain setup
+//     uint32 constant RARI_CHAIN_ID = 1918988905;    // Trading chain
+//     uint32 constant ARBITRUM_CHAIN_ID = 421614;     // Source chain
+//     uint32 constant RISE_CHAIN_ID = 4661;           // Source chain
+//     
+//     // Rari chain (trading chain) contracts
+//     SyntheticTokenBridge public rariBridge;
+//     SyntheticTokenFactory public rariFactory;
+//     TokenRegistry public rariRegistry;
+//     HelperTestnet public rariHelper;
+//     IntegrationMockMailbox public rariMailbox;
+//     SyntheticToken public gsUSDT;
+//     SyntheticToken public gsWETH;
+//     
+//     // Arbitrum chain (source chain) contracts
+//     SyntheticTokenBridge public arbitrumBridge;
+//     TokenRegistry public arbitrumRegistry;
+//     HelperTestnet public arbitrumHelper;
+//     IntegrationMockMailbox public arbitrumMailbox;
+//     MockERC20 public arbitrumUSDT;
+//     MockERC20 public arbitrumWETH;
+//     
+//     // Rise chain (source chain) contracts
+//     SyntheticTokenBridge public riseBridge;
+//     TokenRegistry public riseRegistry;
+//     HelperTestnet public riseHelper;
+//     IntegrationMockMailbox public riseMailbox;
+//     MockERC20 public riseUSDT;
+//     MockERC20 public riseWETH;
+//     
+//     // Test accounts
+//     address public owner = address(0x1);
+//     address public user = address(0x2);
+//     address public trader = address(0x3);
+// 
+//     function setUp() public {
+//         vm.startPrank(owner);
+//         
+//         // ===================== RARI CHAIN SETUP (Trading Chain) =====================
+//         rariHelper = new HelperTestnet();
+//         rariMailbox = new IntegrationMockMailbox(RARI_CHAIN_ID);
+//         rariRegistry = new TokenRegistry(owner, address(rariHelper));
+//         rariBridge = new SyntheticTokenBridge(
+//             address(rariMailbox),
+//             address(rariRegistry),
+//             owner
+//         );
+//         rariFactory = new SyntheticTokenFactory(owner, address(rariRegistry));
+//         
+//         // Deploy synthetic tokens on Rari (before transferring ownership)
+//         address gsUSDTAddress = rariFactory.createSyntheticToken(
+//             "gsUSDT",
+//             "GTX Synthetic USDT",
+//             6
+//         );
+//         gsUSDT = SyntheticToken(gsUSDTAddress);
+//         
+//         address gsWETHAddress = rariFactory.createSyntheticToken(
+//             "gsWETH",
+//             "GTX Synthetic WETH",
+//             18
+//         );
+//         gsWETH = SyntheticToken(gsWETHAddress);
+//         
+//         // Transfer registry ownership to bridge so it can mint/burn
+//         rariRegistry.transferOwnership(address(rariBridge));
+//         
+//         // ===================== ARBITRUM CHAIN SETUP (Source Chain) =====================
+//         arbitrumHelper = new HelperTestnet();
+//         arbitrumMailbox = new IntegrationMockMailbox(ARBITRUM_CHAIN_ID);
+//         arbitrumRegistry = new TokenRegistry(owner, address(arbitrumHelper));
+//         arbitrumBridge = new SyntheticTokenBridge(
+//             address(arbitrumMailbox),
+//             address(arbitrumRegistry),
+//             owner
+//         );
+//         
+//         // Deploy source tokens on Arbitrum
+//         arbitrumUSDT = new MockERC20("USDT", "USDT", 6);
+//         arbitrumWETH = new MockERC20("WETH", "WETH", 18);
+//         
+//         // ===================== RISE CHAIN SETUP (Source Chain) =====================
+//         riseHelper = new HelperTestnet();
+//         riseMailbox = new IntegrationMockMailbox(RISE_CHAIN_ID);
+//         riseRegistry = new TokenRegistry(owner, address(riseHelper));
+//         riseBridge = new SyntheticTokenBridge(
+//             address(riseMailbox),
+//             address(riseRegistry),
+//             owner
+//         );
+//         
+//         // Deploy source tokens on Rise
+//         riseUSDT = new MockERC20("USDT", "USDT", 6);
+//         riseWETH = new MockERC20("WETH", "WETH", 18);
+//         
+//         // ===================== CONFIGURE TOKEN MAPPINGS =====================
+//         
+//         vm.stopPrank();
+//         
+//         // Rari Registry: Map synthetic tokens to source chains (using bridge as owner)
+//         vm.startPrank(address(rariBridge));
+//         rariRegistry.addTokenMapping(
+//             address(gsUSDT),
+//             ARBITRUM_CHAIN_ID,
+//             address(arbitrumUSDT),
+//             6, 6, "USDT"
+//         );
+//         
+//         rariRegistry.addTokenMapping(
+//             address(gsUSDT),
+//             RISE_CHAIN_ID,
+//             address(riseUSDT),
+//             6, 6, "USDT"
+//         );
+//         
+//         rariRegistry.addTokenMapping(
+//             address(gsWETH),
+//             ARBITRUM_CHAIN_ID,
+//             address(arbitrumWETH),
+//             18, 18, "WETH"
+//         );
+//         
+//         rariRegistry.addTokenMapping(
+//             address(gsWETH),
+//             RISE_CHAIN_ID,
+//             address(riseWETH),
+//             18, 18, "WETH"
+//         );
+//         vm.stopPrank();
+//         
+//         vm.startPrank(owner);
+//         
+//         // Arbitrum Registry: Map source tokens to synthetic tokens
+//         arbitrumRegistry.registerSyntheticToken(address(gsUSDT));
+//         arbitrumRegistry.registerSyntheticToken(address(gsWETH));
+//         arbitrumRegistry.addTokenMapping(
+//             address(gsUSDT),
+//             ARBITRUM_CHAIN_ID,
+//             address(arbitrumUSDT),
+//             6, 6, "USDT"
+//         );
+//         arbitrumRegistry.addTokenMapping(
+//             address(gsWETH),
+//             ARBITRUM_CHAIN_ID,
+//             address(arbitrumWETH),
+//             18, 18, "WETH"
+//         );
+//         
+//         // Rise Registry: Map source tokens to synthetic tokens
+//         riseRegistry.registerSyntheticToken(address(gsUSDT));
+//         riseRegistry.registerSyntheticToken(address(gsWETH));
+//         riseRegistry.addTokenMapping(
+//             address(gsUSDT),
+//             RISE_CHAIN_ID,
+//             address(riseUSDT),
+//             6, 6, "USDT"
+//         );
+//         riseRegistry.addTokenMapping(
+//             address(gsWETH),
+//             RISE_CHAIN_ID,
+//             address(riseWETH),
+//             18, 18, "WETH"
+//         );
+//         
+//         vm.stopPrank();
+//         
+//         // ===================== FUND TEST ACCOUNTS =====================
+//         arbitrumUSDT.mint(user, 10000 * 10**6);    // 10,000 USDT
+//         arbitrumWETH.mint(user, 100 * 10**18);     // 100 WETH
+//         riseUSDT.mint(user, 5000 * 10**6);         // 5,000 USDT
+//         riseWETH.mint(trader, 50 * 10**18);        // 50 WETH
+//     }
+// 
+//     function testFullCrossChainFlow_ArbitrumToRari() public {
+//         uint256 bridgeAmount = 1000 * 10**6; // 1000 USDT
+//         
+//         // ===================== STEP 1: Lock tokens on Arbitrum =====================
+//         vm.startPrank(user);
+//         arbitrumUSDT.approve(address(arbitrumBridge), bridgeAmount);
+//         
+//         uint256 userBalanceBefore = arbitrumUSDT.balanceOf(user);
+//         
+//         arbitrumBridge.lockAndMint(
+//             address(arbitrumUSDT),
+//             bridgeAmount,
+//             RARI_CHAIN_ID,
+//             user
+//         );
+//         
+//         // Verify tokens locked on Arbitrum
+//         assertEq(arbitrumUSDT.balanceOf(user), userBalanceBefore - bridgeAmount);
+//         assertEq(arbitrumUSDT.balanceOf(address(arbitrumBridge)), bridgeAmount);
+//         vm.stopPrank();
+//         
+//         // ===================== STEP 2: Deliver cross-chain message to Rari =====================
+//         uint256 messageIndex = arbitrumMailbox.getMessagesLength() - 1;
+//         arbitrumMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // ===================== STEP 3: Verify synthetic tokens minted on Rari =====================
+//         assertEq(gsUSDT.balanceOf(user), bridgeAmount);
+//         assertEq(gsUSDT.totalSupply(), bridgeAmount);
+//         
+//         // ===================== STEP 4: User trades on Rari (simulate) =====================
+//         vm.prank(user);
+//         gsUSDT.transfer(trader, 500 * 10**6); // User trades 500 gsUSDT to trader
+//         
+//         assertEq(gsUSDT.balanceOf(user), 500 * 10**6);
+//         assertEq(gsUSDT.balanceOf(trader), 500 * 10**6);
+//         
+//         // ===================== STEP 5: Burn and unlock back to Arbitrum =====================
+//         uint256 burnAmount = 300 * 10**6; // Trader burns 300 gsUSDT
+//         
+//         vm.prank(trader);
+//         rariBridge.burnAndUnlock(
+//             address(gsUSDT),
+//             burnAmount,
+//             ARBITRUM_CHAIN_ID,
+//             trader
+//         );
+//         
+//         // Verify tokens burned on Rari
+//         assertEq(gsUSDT.balanceOf(trader), 200 * 10**6);
+//         assertEq(gsUSDT.totalSupply(), 700 * 10**6);
+//         
+//         // ===================== STEP 6: Deliver burn message to Arbitrum =====================
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         rariMailbox.deliverMessage(messageIndex, address(arbitrumBridge));
+//         
+//         // ===================== STEP 7: Verify tokens unlocked on Arbitrum =====================
+//         assertEq(arbitrumUSDT.balanceOf(trader), burnAmount);
+//         assertEq(arbitrumUSDT.balanceOf(address(arbitrumBridge)), bridgeAmount - burnAmount);
+//     }
+// 
+//     function testMultiChainLiquidity() public {
+//         uint256 arbitrumAmount = 2000 * 10**6; // 2000 USDT from Arbitrum
+//         uint256 riseAmount = 1500 * 10**6;     // 1500 USDT from Rise
+//         
+//         // ===================== Bridge from Arbitrum to Rari =====================
+//         vm.startPrank(user);
+//         arbitrumUSDT.approve(address(arbitrumBridge), arbitrumAmount);
+//         arbitrumBridge.lockAndMint(
+//             address(arbitrumUSDT),
+//             arbitrumAmount,
+//             RARI_CHAIN_ID,
+//             user
+//         );
+//         vm.stopPrank();
+//         
+//         // Deliver message
+//         uint256 messageIndex = arbitrumMailbox.getMessagesLength() - 1;
+//         arbitrumMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // ===================== Bridge from Rise to Rari =====================
+//         vm.startPrank(user);
+//         riseUSDT.approve(address(riseBridge), riseAmount);
+//         riseBridge.lockAndMint(
+//             address(riseUSDT),
+//             riseAmount,
+//             RARI_CHAIN_ID,
+//             user
+//         );
+//         vm.stopPrank();
+//         
+//         // Deliver message
+//         messageIndex = riseMailbox.getMessagesLength() - 1;
+//         riseMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // ===================== Verify unified liquidity on Rari =====================
+//         uint256 totalSynthetic = arbitrumAmount + riseAmount;
+//         assertEq(gsUSDT.balanceOf(user), totalSynthetic);
+//         assertEq(gsUSDT.totalSupply(), totalSynthetic);
+//         
+//         // ===================== Test partial redemption to different chains =====================
+//         uint256 redeemToArbitrum = 800 * 10**6;
+//         uint256 redeemToRise = 1200 * 10**6;
+//         
+//         // Redeem to Arbitrum
+//         vm.prank(user);
+//         rariBridge.burnAndUnlock(
+//             address(gsUSDT),
+//             redeemToArbitrum,
+//             ARBITRUM_CHAIN_ID,
+//             user
+//         );
+//         
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         rariMailbox.deliverMessage(messageIndex, address(arbitrumBridge));
+//         
+//         // Redeem to Rise
+//         vm.prank(user);
+//         rariBridge.burnAndUnlock(
+//             address(gsUSDT),
+//             redeemToRise,
+//             RISE_CHAIN_ID,
+//             user
+//         );
+//         
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         riseMailbox.deliverMessage(messageIndex, address(riseBridge));
+//         
+//         // ===================== Verify redemptions =====================
+//         assertEq(arbitrumUSDT.balanceOf(user), 10000 * 10**6 - arbitrumAmount + redeemToArbitrum);
+//         assertEq(riseUSDT.balanceOf(user), 5000 * 10**6 - riseAmount + redeemToRise);
+//         assertEq(gsUSDT.balanceOf(user), totalSynthetic - redeemToArbitrum - redeemToRise);
+//     }
+// 
+//     function testDecimalConversion_CrossChain() public {
+//         // Test with WETH (18 decimals) bridging
+//         uint256 wethAmount = 5 * 10**18; // 5 WETH
+//         
+//         // Bridge WETH from Arbitrum to Rari
+//         vm.startPrank(user);
+//         arbitrumWETH.approve(address(arbitrumBridge), wethAmount);
+//         arbitrumBridge.lockAndMint(
+//             address(arbitrumWETH),
+//             wethAmount,
+//             RARI_CHAIN_ID,
+//             user
+//         );
+//         vm.stopPrank();
+//         
+//         // Deliver message
+//         uint256 messageIndex = arbitrumMailbox.getMessagesLength() - 1;
+//         arbitrumMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // Verify 1:1 conversion (both 18 decimals)
+//         assertEq(gsWETH.balanceOf(user), wethAmount);
+//         assertEq(gsWETH.decimals(), 18);
+//         
+//         // Test burn and unlock with decimal conversion
+//         uint256 burnAmount = 2 * 10**18; // 2 gsWETH
+//         
+//         vm.prank(user);
+//         rariBridge.burnAndUnlock(
+//             address(gsWETH),
+//             burnAmount,
+//             ARBITRUM_CHAIN_ID,
+//             user
+//         );
+//         
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         rariMailbox.deliverMessage(messageIndex, address(arbitrumBridge));
+//         
+//         // Verify proper conversion back to source decimals
+//         assertEq(arbitrumWETH.balanceOf(user), 100 * 10**18 - wethAmount + burnAmount);
+//         assertEq(gsWETH.balanceOf(user), wethAmount - burnAmount);
+//     }
+// 
+//     function testErrorHandling_InvalidChain() public {
+//         uint32 invalidChain = 999999;
+//         uint256 amount = 1000 * 10**6;
+//         
+//         vm.startPrank(user);
+//         arbitrumUSDT.approve(address(arbitrumBridge), amount);
+//         
+//         vm.expectRevert(abi.encodeWithSelector(
+//             SyntheticTokenBridge.UnsupportedChain.selector,
+//             invalidChain
+//         ));
+//         arbitrumBridge.lockAndMint(
+//             address(arbitrumUSDT),
+//             amount,
+//             invalidChain,
+//             user
+//         );
+//         vm.stopPrank();
+//     }
+// 
+//     function testErrorHandling_InsufficientLiquidity() public {
+//         uint256 burnAmount = 1000 * 10**6;
+//         
+//         // Try to burn tokens without having any
+//         vm.expectRevert();
+//         vm.prank(user);
+//         rariBridge.burnAndUnlock(
+//             address(gsUSDT),
+//             burnAmount,
+//             ARBITRUM_CHAIN_ID,
+//             user
+//         );
+//     }
+// 
+//     function testComprehensiveFlow_MultipleUsers() public {
+//         address user2 = address(0x4);
+//         address user3 = address(0x5);
+//         
+//         // Fund additional users
+//         arbitrumUSDT.mint(user2, 3000 * 10**6);
+//         riseUSDT.mint(user3, 2000 * 10**6);
+//         
+//         // User 1: Bridge from Arbitrum
+//         vm.startPrank(user);
+//         arbitrumUSDT.approve(address(arbitrumBridge), 1000 * 10**6);
+//         arbitrumBridge.lockAndMint(address(arbitrumUSDT), 1000 * 10**6, RARI_CHAIN_ID, user);
+//         vm.stopPrank();
+//         
+//         uint256 messageIndex = arbitrumMailbox.getMessagesLength() - 1;
+//         arbitrumMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // User 2: Bridge from Arbitrum
+//         vm.startPrank(user2);
+//         arbitrumUSDT.approve(address(arbitrumBridge), 1500 * 10**6);
+//         arbitrumBridge.lockAndMint(address(arbitrumUSDT), 1500 * 10**6, RARI_CHAIN_ID, user2);
+//         vm.stopPrank();
+//         
+//         messageIndex = arbitrumMailbox.getMessagesLength() - 1;
+//         arbitrumMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // User 3: Bridge from Rise
+//         vm.startPrank(user3);
+//         riseUSDT.approve(address(riseBridge), 800 * 10**6);
+//         riseBridge.lockAndMint(address(riseUSDT), 800 * 10**6, RARI_CHAIN_ID, user3);
+//         vm.stopPrank();
+//         
+//         messageIndex = riseMailbox.getMessagesLength() - 1;
+//         riseMailbox.deliverMessage(messageIndex, address(rariBridge));
+//         
+//         // Verify all users have synthetic tokens
+//         assertEq(gsUSDT.balanceOf(user), 1000 * 10**6);
+//         assertEq(gsUSDT.balanceOf(user2), 1500 * 10**6);
+//         assertEq(gsUSDT.balanceOf(user3), 800 * 10**6);
+//         assertEq(gsUSDT.totalSupply(), 3300 * 10**6);
+//         
+//         // Simulate trading between users
+//         vm.prank(user);
+//         gsUSDT.transfer(user2, 200 * 10**6);
+//         
+//         vm.prank(user3);
+//         gsUSDT.transfer(user, 100 * 10**6);
+//         
+//         // Verify balances after trading
+//         assertEq(gsUSDT.balanceOf(user), 900 * 10**6);
+//         assertEq(gsUSDT.balanceOf(user2), 1700 * 10**6);
+//         assertEq(gsUSDT.balanceOf(user3), 700 * 10**6);
+//         
+//         // Users redeem back to their preferred chains
+//         vm.prank(user);
+//         rariBridge.burnAndUnlock(address(gsUSDT), 500 * 10**6, ARBITRUM_CHAIN_ID, user);
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         rariMailbox.deliverMessage(messageIndex, address(arbitrumBridge));
+//         
+//         vm.prank(user3);
+//         rariBridge.burnAndUnlock(address(gsUSDT), 300 * 10**6, RISE_CHAIN_ID, user3);
+//         messageIndex = rariMailbox.getMessagesLength() - 1;
+//         riseMailbox.deliverMessage(messageIndex, address(riseBridge));
+//         
+//         // Verify final state
+//         assertEq(gsUSDT.totalSupply(), 2500 * 10**6);
+//         assertEq(arbitrumUSDT.balanceOf(user), 10000 * 10**6 - 1000 * 10**6 + 500 * 10**6);
+//         assertEq(riseUSDT.balanceOf(user3), 2000 * 10**6 - 800 * 10**6 + 300 * 10**6);
+//     }
+// }

@@ -26,15 +26,27 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     error OnlyMailbox();
     error InvalidMessage();
 
-    struct BridgeMessage {
-        uint8 messageType; // 1 = unlock_request
-        address token;
+    struct DepositNotification {
+        uint8 messageType; // 2 = deposit_notification
+        address syntheticToken;
+        address user;
+        uint256 amount;
+        uint32 sourceChainId;
+        uint256 nonce; // Automatic nonce for replay protection
+    }
+
+    struct WithdrawMessage {
+        uint8 messageType; // 1 = withdraw_request
+        address syntheticToken;
         address recipient;
         uint256 amount;
+        uint32 targetChainId;
+        uint256 nonce; // Automatic nonce for replay protection
     }
 
     // Message types
-    uint8 constant UNLOCK_REQUEST = 1;
+    uint8 constant WITHDRAW_REQUEST = 1;
+    uint8 constant DEPOSIT_NOTIFICATION = 2;
 
     // User balances: user => token => amount
     mapping(address => mapping(address => uint256)) public balanceOf;
@@ -45,12 +57,21 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     // Whitelisted tokens
     mapping(address => bool) public whitelistedTokens;
     address[] public tokenList;
+    
+    // Source token to synthetic token mapping
+    mapping(address => address) public sourceToSynthetic;
+    
+    // Reverse mapping: synthetic token to source token  
+    mapping(address => address) public syntheticToSource;
+    
+    // User nonces for replay protection
+    mapping(address => uint256) public userNonces;
 
     // Hyperlane integration
     IMailbox public immutable mailbox;
     uint32 public immutable localDomain;
-    uint32 public rariDomain; // Target domain for synthetic minting
-    address public rariReceiver; // BridgeSyntheticTokenReceiver on Rari
+    uint32 public destinationDomain; // Target domain for synthetic minting
+    address public destinationReceiver; // BalanceManager on destination chain
 
     // Processed messages to prevent replay
     mapping(bytes32 => bool) public processedMessages;
@@ -64,7 +85,8 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     event Claim(address indexed user, address indexed token, uint256 amount);
     event BridgeToSynthetic(address indexed user, address indexed token, uint256 amount, uint32 indexed destinationDomain);
     event UnlockFromMessage(address indexed user, address indexed token, uint256 amount, uint32 indexed sourceDomain);
-    event RariConfigUpdated(uint32 indexed rariDomain, address indexed rariReceiver);
+    event DestinationConfigUpdated(uint32 indexed destinationDomain, address indexed destinationReceiver);
+    event NonceIncremented(address indexed user, uint256 newNonce);
 
     modifier onlyWhitelistedToken(address token) {
         if (!whitelistedTokens[token] && token != address(0)) {
@@ -81,36 +103,38 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     constructor(
         address initialOwner,
         address _mailbox,
-        uint32 _rariDomain,
-        address _rariReceiver
+        uint32 _destinationDomain,
+        address _destinationReceiver
     ) Ownable(initialOwner) {
         mailbox = IMailbox(_mailbox);
         localDomain = mailbox.localDomain();
-        rariDomain = _rariDomain;
-        rariReceiver = _rariReceiver;
+        destinationDomain = _destinationDomain;
+        destinationReceiver = _destinationReceiver;
     }
 
     /**
-     * @dev Update Rari configuration
+     * @dev Update destination chain configuration
      */
-    function setRariConfig(uint32 _rariDomain, address _rariReceiver) external onlyOwner {
-        rariDomain = _rariDomain;
-        rariReceiver = _rariReceiver;
-        emit RariConfigUpdated(_rariDomain, _rariReceiver);
+    function setDestinationConfig(uint32 _destinationDomain, address _destinationReceiver) external onlyOwner {
+        destinationDomain = _destinationDomain;
+        destinationReceiver = _destinationReceiver;
+        emit DestinationConfigUpdated(_destinationDomain, _destinationReceiver);
     }
 
     /**
-     * @dev Add whitelisted token
+     * @dev Add whitelisted token with synthetic token mapping
      */
-    function addToken(address token) external onlyOwner {
-        if (whitelistedTokens[token]) {
-            revert TokenAlreadyWhitelisted(token);
+    function addToken(address sourceToken, address syntheticToken) external onlyOwner {
+        if (whitelistedTokens[sourceToken]) {
+            revert TokenAlreadyWhitelisted(sourceToken);
         }
         
-        whitelistedTokens[token] = true;
-        tokenList.push(token);
+        whitelistedTokens[sourceToken] = true;
+        tokenList.push(sourceToken);
+        sourceToSynthetic[sourceToken] = syntheticToken;
+        syntheticToSource[syntheticToken] = sourceToken;
         
-        emit TokenWhitelisted(token);
+        emit TokenWhitelisted(sourceToken);
     }
 
     /**
@@ -158,8 +182,8 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     }
 
     /**
-     * @dev Bridge tokens to Rari for synthetic minting
-     * This sends a message to Rari to mint synthetic tokens for the user
+     * @dev Bridge tokens to destination chain for synthetic minting
+     * This sends a message to destination chain to mint synthetic tokens for the user
      */
     function bridgeToSynthetic(address token, uint256 amount) external nonReentrant onlyWhitelistedToken(token) {
         if (amount == 0) {
@@ -173,26 +197,38 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         // Lock tokens by moving to contract balance (keeping them locked)
         balanceOf[msg.sender][token] -= amount;
 
-        // Prepare cross-chain message to mint synthetics on Rari
-        BridgeMessage memory message = BridgeMessage({
-            messageType: UNLOCK_REQUEST, // This will be handled as mint request on Rari
-            token: token,
-            recipient: msg.sender,
-            amount: amount
+        // Get the synthetic token address
+        address syntheticToken = sourceToSynthetic[token];
+        if (syntheticToken == address(0)) {
+            revert TokenNotFound(token);
+        }
+
+        // Get and increment user nonce automatically for replay protection
+        uint256 currentNonce = userNonces[msg.sender]++;
+        emit NonceIncremented(msg.sender, userNonces[msg.sender]);
+
+        // Prepare cross-chain message to notify BalanceManager on destination chain
+        DepositNotification memory message = DepositNotification({
+            messageType: DEPOSIT_NOTIFICATION,
+            syntheticToken: syntheticToken,
+            user: msg.sender,
+            amount: amount,
+            sourceChainId: localDomain,
+            nonce: currentNonce
         });
 
         bytes memory messageBody = abi.encode(message);
-        bytes32 recipientAddress = bytes32(uint256(uint160(rariReceiver)));
+        bytes32 recipientAddress = bytes32(uint256(uint160(destinationReceiver)));
 
-        // Send message to Rari
-        mailbox.dispatch(rariDomain, recipientAddress, messageBody);
+        // Send message to destination chain
+        mailbox.dispatch(destinationDomain, recipientAddress, messageBody);
 
-        emit BridgeToSynthetic(msg.sender, token, amount, rariDomain);
+        emit BridgeToSynthetic(msg.sender, token, amount, destinationDomain);
     }
 
     /**
-     * @dev Handle incoming cross-chain messages (from Rari synthetic burn)
-     * This unlocks tokens when synthetics are burned on Rari
+     * @dev Handle incoming cross-chain messages (from destination chain synthetic burn)
+     * This unlocks tokens when synthetics are burned on destination chain
      */
     function handle(
         uint32 _origin,
@@ -200,7 +236,7 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         bytes calldata _messageBody
     ) external onlyMailbox {
         // Decode message
-        BridgeMessage memory message = abi.decode(_messageBody, (BridgeMessage));
+        WithdrawMessage memory message = abi.decode(_messageBody, (WithdrawMessage));
         
         // Generate message ID for tracking
         bytes32 messageId = keccak256(abi.encodePacked(_origin, _sender, _messageBody));
@@ -209,21 +245,27 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         if (processedMessages[messageId]) revert InvalidMessage();
         processedMessages[messageId] = true;
 
-        if (message.messageType == UNLOCK_REQUEST) {
-            _handleUnlockRequest(message, _origin);
+        if (message.messageType == WITHDRAW_REQUEST) {
+            _handleWithdrawRequest(message, _origin);
         } else {
             revert InvalidMessage();
         }
     }
 
     /**
-     * @dev Handle unlock request from Rari (synthetic burn → unlock original)
+     * @dev Handle withdraw request from Rari (synthetic burn → unlock original)
      */
-    function _handleUnlockRequest(BridgeMessage memory message, uint32 sourceDomain) internal {
+    function _handleWithdrawRequest(WithdrawMessage memory message, uint32 sourceDomain) internal {
+        // Get the source token from synthetic token mapping
+        address sourceToken = syntheticToSource[message.syntheticToken];
+        if (sourceToken == address(0)) {
+            revert TokenNotFound(message.syntheticToken);
+        }
+        
         // Unlock tokens for the user
-        unlockedBalanceOf[message.recipient][message.token] += message.amount;
+        unlockedBalanceOf[message.recipient][sourceToken] += message.amount;
 
-        emit UnlockFromMessage(message.recipient, message.token, message.amount, sourceDomain);
+        emit UnlockFromMessage(message.recipient, sourceToken, message.amount, sourceDomain);
     }
 
     /**
@@ -281,6 +323,13 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
 
     function getUnlockedBalance(address user, address token) external view returns (uint256) {
         return unlockedBalanceOf[user][token];
+    }
+
+    /**
+     * @dev Get user's current nonce for replay protection
+     */
+    function getUserNonce(address user) external view returns (uint256) {
+        return userNonces[user];
     }
 
     function isTokenWhitelisted(address token) external view returns (bool) {

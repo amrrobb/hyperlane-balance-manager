@@ -1,7 +1,18 @@
 {
   "permissions": {
     "allow": [
-      "WebSearch"
+      "WebSearch",
+      "Bash(forge test:*)",
+      "WebFetch(domain:github.com)",
+      "Bash(make deploy-gtx-rari:*)",
+      "Bash(mkdir:*)",
+      "Bash(mv:*)",
+      "Bash(forge compile:*)",
+      "Bash(forge clean:*)",
+      "Bash(make test-fork:*)",
+      "Bash(make deploy-gtx-appchain:*)",
+      "Bash(make deploy-gtx-arbitrum:*)",
+      "Bash(make:*)"
     ],
     "deny": [],
     "ask": []

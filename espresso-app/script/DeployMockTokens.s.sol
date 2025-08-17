@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 import "forge-std/Script.sol";
-import "../src/MockERC20.sol";
+import "../src/mock/MockERC20.sol";
 
 contract DeployMockTokensScript is Script {
     struct TokenConfig {

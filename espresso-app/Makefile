@@ -24,6 +24,11 @@ test:
 fork:
 	forge test --fork-url $(network)
 
+# Run cross-chain fork tests
+test-fork: check-env
+	@echo "Running cross-chain fork tests..."
+	forge test --match-contract ForkTest -vv
+
 # Lint the code
 lint:
 	forge fmt --check
@@ -68,6 +73,72 @@ send-message: check-env
 	fi
 	forge script script/SendMessage.s.sol:SendMessage --rpc-url rari_testnet --private-key $(PRIVATE_KEY) --broadcast
 
+# ===== GTX DEPLOYMENT COMMANDS =====
+
+# Deploy all GTX contracts (Host chain first, then source chains)
+deploy-gtx-all: check-env
+	@echo "Deploying complete GTX architecture..."
+	make deploy-gtx-rari
+	make deploy-gtx-arbitrum
+	make deploy-gtx-rise
+	make deploy-gtx-appchain
+
+# Deploy GTX Host chain contracts on Rari
+deploy-gtx-rari: check-env
+	@echo "Deploying GTX Host chain contracts on Rari..."
+	forge script script/DeployRari.s.sol:DeployRari --rpc-url rari_testnet --private-key $(PRIVATE_KEY) --broadcast
+
+# Deploy GTX source chain contracts on Arbitrum Sepolia
+deploy-gtx-arbitrum: check-env
+	@echo "Deploying GTX source chain contracts on Arbitrum Sepolia..."
+	CHAIN_ID=421614 forge script script/DeploySourceChain.s.sol:DeploySourceChain --rpc-url arbitrum_sepolia --private-key $(PRIVATE_KEY) --broadcast
+
+# Deploy GTX source chain contracts on Rise Sepolia
+deploy-gtx-rise: check-env
+	@echo "Deploying GTX source chain contracts on Rise Sepolia..."
+	CHAIN_ID=11155931 forge script script/DeploySourceChain.s.sol:DeploySourceChain --rpc-url rise_sepolia --private-key $(PRIVATE_KEY) --broadcast
+
+# Deploy GTX source chain contracts on Appchain Testnet
+deploy-gtx-appchain: check-env
+	@echo "Deploying GTX source chain contracts on Appchain Testnet..."
+	CHAIN_ID=4661 forge script script/DeploySourceChain.s.sol:DeploySourceChain --rpc-url appchain_testnet --private-key $(PRIVATE_KEY) --broadcast
+
+# Test GTX cross-chain functionality
+test-gtx: check-env
+	@echo "Testing GTX cross-chain functionality..."
+	@echo "Note: Make sure to run this after deploying all contracts and updating addresses"
+	forge test --match-path "test/integration/*" --fork-url rari_testnet
+
+# Update deployed contract address in TypeScript file
+update-address:
+	@if [ -z "$(CHAIN)" ] || [ -z "$(CONTRACT)" ] || [ -z "$(ADDRESS)" ]; then \
+		echo "Usage: make update-address CHAIN=1918988905 CONTRACT=BalanceManager ADDRESS=0x123..."; \
+		exit 1; \
+	fi
+	node script/UpdateDeployedContracts.js --chain $(CHAIN) --contract $(CONTRACT) --address $(ADDRESS)
+
+# Configure ChainBalanceManager with destination BalanceManager address
+configure-chain-balance-manager: check-env
+	@if [ -z "$(CHAIN_BALANCE_MANAGER)" ] || [ -z "$(DESTINATION_BALANCE_MANAGER)" ] || [ -z "$(DESTINATION_DOMAIN)" ] || [ -z "$(NETWORK)" ]; then \
+		echo "Usage: make configure-chain-balance-manager CHAIN_BALANCE_MANAGER=0x123... DESTINATION_BALANCE_MANAGER=0x456... DESTINATION_DOMAIN=1918988905 NETWORK=arbitrum_sepolia"; \
+		exit 1; \
+	fi
+	CHAIN_BALANCE_MANAGER=$(CHAIN_BALANCE_MANAGER) DESTINATION_BALANCE_MANAGER=$(DESTINATION_BALANCE_MANAGER) DESTINATION_DOMAIN=$(DESTINATION_DOMAIN) \
+	forge script script/ConfigureChainBalanceManager.s.sol:ConfigureChainBalanceManager \
+	--rpc-url $(NETWORK) --private-key $(PRIVATE_KEY) --broadcast
+
+# Complete cross-chain configuration with token mappings
+configure-cross-chain: check-env
+	@if [ -z "$(CHAIN_BALANCE_MANAGER)" ] || [ -z "$(DESTINATION_BALANCE_MANAGER)" ] || [ -z "$(TOKEN_REGISTRY)" ] || [ -z "$(NETWORK)" ]; then \
+		echo "Usage: make configure-cross-chain with all required environment variables"; \
+		echo "Required: CHAIN_BALANCE_MANAGER, DESTINATION_BALANCE_MANAGER, TOKEN_REGISTRY"; \
+		echo "Required: USDT_ADDR, WETH_ADDR, WBTC_ADDR, GS_USDT_ADDR, GS_WETH_ADDR, GS_WBTC_ADDR"; \
+		echo "Required: DESTINATION_DOMAIN, NETWORK"; \
+		exit 1; \
+	fi
+	forge script script/ConfigureCrossChain.s.sol:ConfigureCrossChain \
+	--rpc-url $(NETWORK) --private-key $(PRIVATE_KEY) --broadcast
+
 # Deploy mock tokens to all testnets
 deploy-mock-tokens-all: check-env
 	@echo "Deploying mock tokens to all testnets..."
@@ -110,14 +181,24 @@ faucet-tokens: check-env
 
 # Display help information
 help:
-	@echo "Makefile targets:"
+	@echo "=== GTX Cross-Chain Synthetic Token System ==="
+	@echo ""
+	@echo "GTX Deployment Commands:"
+	@echo "  deploy-gtx-all       - Deploy complete GTX architecture to all chains"
+	@echo "  deploy-gtx-rari      - Deploy Host chain contracts (BalanceManager, TokenRegistry, etc.)"
+	@echo "  deploy-gtx-arbitrum  - Deploy source chain contracts on Arbitrum Sepolia"
+	@echo "  deploy-gtx-rise      - Deploy source chain contracts on Rise Sepolia"
+	@echo "  deploy-gtx-appchain  - Deploy source chain contracts on Appchain Testnet"
+	@echo "  test-gtx             - Run GTX integration tests"
+	@echo "  update-address       - Update deployed contract address (CHAIN=id CONTRACT=name ADDRESS=addr)"
+	@echo ""
+	@echo "Legacy Commands:"
 	@echo "  deploy-rari          - Deploy Counter contract to Rari testnet"
 	@echo "  deploy-appchain      - Deploy Counter contract to Appchain testnet"
-	@echo "  deploy               - Deploy Counter contract to specified network (e.g., make deploy network=rari_testnet)"
-	@echo "  deploy-rari-verify   - Deploy and verify Counter contract to Rari testnet"
-	@echo "  deploy-appchain-verify - Deploy and verify Counter contract to Appchain testnet"
-	@echo "  deploy-verify        - Deploy and verify Counter contract to specified network"
-	@echo "  send-message         - Send a test message from Rari to Appchain (requires CONTRACT_RARI env var)"
+	@echo "  deploy               - Deploy Counter contract to specified network"
+	@echo "  send-message         - Send a test message from Rari to Appchain"
+	@echo ""
+	@echo "Development Commands:"
 	@echo "  compile              - Compile the contracts"
 	@echo "  test                 - Run all tests"
 	@echo "  fork                 - Run forked tests"

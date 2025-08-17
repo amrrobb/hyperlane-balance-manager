@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: UNLICENSED
+pragma solidity ^0.8.20;
+
+/*
+ * DEPRECATED TEST FILE - COMMENTED OUT TO AVOID COMPILATION ISSUES
+ * This test was for the old SyntheticTokenBridge architecture
+ * New tests are in GTXIntegration.t.sol
+ */
+
+/*
+import {Test, console} from "forge-std/Test.sol";
+import {SyntheticTokenBridge} from "../../src/deprecated/SyntheticTokenBridge.sol";
+import {SyntheticToken} from "../src/SyntheticToken.sol";
+import {TokenRegistry} from "../src/TokenRegistry.sol";
+import {HelperTestnet} from "../src/HelperTestnet.sol";
+import {MockERC20} from "../src/mock/MockERC20.sol";
+
+// Mock Mailbox for testing
+contract MockMailbox {
+    uint32 public immutable localDomain;
+    
+    struct DispatchCall {
+        uint32 destinationDomain;
+        bytes32 recipientAddress;
+        bytes messageBody;
+    }
+    
+    DispatchCall[] public dispatchCalls;
+    bytes32 public nextMessageId;
+    
+    constructor(uint32 _localDomain) {
+        localDomain = _localDomain;
+        nextMessageId = keccak256("test-message-id");
+    }
+    
+    function dispatch(
+        uint32 destinationDomain,
+        bytes32 recipientAddress,
+        bytes calldata messageBody
+    ) external returns (bytes32 messageId) {
+        dispatchCalls.push(DispatchCall({
+            destinationDomain: destinationDomain,
+            recipientAddress: recipientAddress,
+            messageBody: messageBody
+        }));
+        
+        messageId = nextMessageId;
+        nextMessageId = keccak256(abi.encodePacked(nextMessageId, block.timestamp));
+        return messageId;
+    }
+    
+    function getDispatchCallsLength() external view returns (uint256) {
+        return dispatchCalls.length;
+    }
+    
+    function getLastDispatchCall() external view returns (DispatchCall memory) {
+        require(dispatchCalls.length > 0, "No dispatch calls");
+        return dispatchCalls[dispatchCalls.length - 1];
+    }
+}
+
+contract SyntheticTokenBridgeTest is Test {
+    SyntheticTokenBridge public bridge;
+    SyntheticToken public gsUSDT;
+    SyntheticToken public gsWETH;
+    TokenRegistry public registry;
+    HelperTestnet public helper;
+    MockMailbox public mailbox;
+    MockERC20 public sourceUSDT;
+    MockERC20 public sourceWETH;
+    
+    address public owner = address(0x1);
+    address public user = address(0x2);
+    address public recipient = address(0x3);
+    
+    uint32 constant RARI_CHAIN_ID = 1918988905;
+    uint32 constant ARBITRUM_CHAIN_ID = 421614;
+    
+    uint8 constant MINT_MESSAGE = 1;
+    uint8 constant BURN_MESSAGE = 2;
+
+    function setUp() public {
+        vm.startPrank(owner);
+        
+        // Deploy helper and mailbox
+        helper = new HelperTestnet();
+        mailbox = new MockMailbox(RARI_CHAIN_ID);
+        
+        // Deploy token registry
+        registry = new TokenRegistry(owner, address(helper));
+        
+        // Deploy bridge
+        bridge = new SyntheticTokenBridge(
+            address(mailbox),
+            address(registry),
+            owner
+        );
+        
+        // Transfer registry ownership to bridge for minting/burning
+        registry.transferOwnership(address(bridge));
+        
+        // Deploy synthetic tokens
+        gsUSDT = new SyntheticToken("GTX Synthetic USDT", "gsUSDT", 6, address(registry));
+        gsWETH = new SyntheticToken("GTX Synthetic WETH", "gsWETH", 18, address(registry));
+        
+        // Deploy mock source tokens
+        sourceUSDT = new MockERC20("USDT", "USDT", 6);
+        sourceWETH = new MockERC20("WETH", "WETH", 18);
+        
+        vm.stopPrank();
+        
+        // Register synthetic tokens (using bridge as owner)
+        vm.startPrank(address(bridge));
+        registry.registerSyntheticToken(address(gsUSDT));
+        registry.registerSyntheticToken(address(gsWETH));
+        
+        // Add token mappings
+        registry.addTokenMapping(
+            address(gsUSDT),
+            RARI_CHAIN_ID,
+            address(sourceUSDT),
+            6, 6, "USDT"
+        );
+        
+        registry.addTokenMapping(
+            address(gsWETH),
+            RARI_CHAIN_ID,
+            address(sourceWETH),
+            18, 18, "WETH"
+        );
+        
+        registry.addTokenMapping(
+            address(gsUSDT),
+            ARBITRUM_CHAIN_ID,
+            address(sourceUSDT),
+            6, 6, "USDT"
+        );
+        
+        vm.stopPrank();
+        
+        // Mint some source tokens to user
+        sourceUSDT.mint(user, 10000 * 10**6); // 10,000 USDT
+        sourceWETH.mint(user, 100 * 10**18);  // 100 WETH
+    }
+
+    function testBridgeBasics() public {
+        assertEq(address(bridge.mailbox()), address(mailbox));
+        assertEq(address(bridge.tokenRegistry()), address(registry));
+        assertEq(bridge.localDomain(), RARI_CHAIN_ID);
+        assertEq(bridge.owner(), owner);
+    }
+
+    function testLockAndMint() public {
+        uint256 lockAmount = 1000 * 10**6; // 1000 USDT
+        
+        // User approves bridge to spend their tokens
+        vm.prank(user);
+        sourceUSDT.approve(address(bridge), lockAmount);
+        
+        uint256 userBalanceBefore = sourceUSDT.balanceOf(user);
+        uint256 bridgeBalanceBefore = sourceUSDT.balanceOf(address(bridge));
+        
+        vm.expectEmit(true, true, true, true);
+        emit SyntheticTokenBridge.TokensLocked(
+            address(sourceUSDT),
+            user,
+            lockAmount,
+            ARBITRUM_CHAIN_ID,
+            recipient
+        );
+        
+        vm.prank(user);
+        bridge.lockAndMint(
+            address(sourceUSDT),
+            lockAmount,
+            ARBITRUM_CHAIN_ID,
+            recipient
+        );
+        
+        // Verify tokens were locked
+        assertEq(sourceUSDT.balanceOf(user), userBalanceBefore - lockAmount);
+        assertEq(sourceUSDT.balanceOf(address(bridge)), bridgeBalanceBefore + lockAmount);
+        
+        // Verify cross-chain message was sent
+        assertEq(mailbox.getDispatchCallsLength(), 1);
+        MockMailbox.DispatchCall memory dispatchCall = mailbox.getLastDispatchCall();
+        assertEq(dispatchCall.destinationDomain, ARBITRUM_CHAIN_ID);
+        
+        // Decode and verify message
+        SyntheticTokenBridge.BridgeMessage memory message = 
+            abi.decode(dispatchCall.messageBody, (SyntheticTokenBridge.BridgeMessage));
+        assertEq(message.messageType, MINT_MESSAGE);
+        assertEq(message.token, address(gsUSDT));
+        assertEq(message.recipient, recipient);
+        assertEq(message.amount, lockAmount);
+        assertEq(message.sourceChain, RARI_CHAIN_ID);
+    }
+
+    function testBurnAndUnlock() public {
+        uint256 burnAmount = 500 * 10**6; // 500 gsUSDT
+        
+        // First mint some synthetic tokens to user (using bridge as owner)
+        vm.prank(address(bridge));
+        gsUSDT.mint(user, burnAmount, ARBITRUM_CHAIN_ID);
+        
+        uint256 userBalanceBefore = gsUSDT.balanceOf(user);
+        
+        vm.expectEmit(true, true, true, true);
+        emit SyntheticTokenBridge.SyntheticTokensBurned(
+            address(gsUSDT),
+            user,
+            burnAmount,
+            ARBITRUM_CHAIN_ID
+        );
+        
+        vm.prank(user);
+        bridge.burnAndUnlock(
+            address(gsUSDT),
+            burnAmount,
+            ARBITRUM_CHAIN_ID,
+            recipient
+        );
+        
+        // Verify tokens were burned
+        assertEq(gsUSDT.balanceOf(user), userBalanceBefore - burnAmount);
+        
+        // Verify cross-chain message was sent
+        assertEq(mailbox.getDispatchCallsLength(), 1);
+        MockMailbox.DispatchCall memory dispatchCall = mailbox.getLastDispatchCall();
+        assertEq(dispatchCall.destinationDomain, ARBITRUM_CHAIN_ID);
+        
+        // Decode and verify message
+        SyntheticTokenBridge.BridgeMessage memory message = 
+            abi.decode(dispatchCall.messageBody, (SyntheticTokenBridge.BridgeMessage));
+        assertEq(message.messageType, BURN_MESSAGE);
+        assertEq(message.token, address(gsUSDT));
+        assertEq(message.recipient, recipient);
+        assertEq(message.amount, burnAmount); // Original amount after conversion
+        assertEq(message.sourceChain, RARI_CHAIN_ID);
+    }
+
+    function testHandleMintMessage() public {
+        uint256 mintAmount = 1000 * 10**6;
+        
+        // Create mint message
+        SyntheticTokenBridge.BridgeMessage memory message = SyntheticTokenBridge.BridgeMessage({
+            messageType: MINT_MESSAGE,
+            token: address(gsUSDT),
+            recipient: recipient,
+            amount: mintAmount,
+            sourceChain: ARBITRUM_CHAIN_ID
+        });
+        
+        bytes memory messageBody = abi.encode(message);
+        bytes32 sender = bytes32(uint256(uint160(address(bridge))));
+        
+        uint256 recipientBalanceBefore = gsUSDT.balanceOf(recipient);
+        
+        vm.expectEmit(true, true, true, true);
+        emit SyntheticTokenBridge.SyntheticTokensMinted(
+            address(gsUSDT),
+            recipient,
+            mintAmount,
+            ARBITRUM_CHAIN_ID
+        );
+        
+        vm.prank(address(mailbox));
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+        
+        // Verify tokens were minted
+        assertEq(gsUSDT.balanceOf(recipient), recipientBalanceBefore + mintAmount);
+    }
+
+    function testHandleBurnMessage() public {
+        uint256 unlockAmount = 500 * 10**6;
+        
+        // First, bridge needs to have locked tokens
+        sourceUSDT.mint(address(bridge), unlockAmount);
+        
+        // Create burn message
+        SyntheticTokenBridge.BridgeMessage memory message = SyntheticTokenBridge.BridgeMessage({
+            messageType: BURN_MESSAGE,
+            token: address(gsUSDT),
+            recipient: recipient,
+            amount: unlockAmount,
+            sourceChain: ARBITRUM_CHAIN_ID
+        });
+        
+        bytes memory messageBody = abi.encode(message);
+        bytes32 sender = bytes32(uint256(uint160(address(bridge))));
+        
+        uint256 recipientBalanceBefore = sourceUSDT.balanceOf(recipient);
+        uint256 bridgeBalanceBefore = sourceUSDT.balanceOf(address(bridge));
+        
+        vm.expectEmit(true, true, true, true);
+        emit SyntheticTokenBridge.TokensUnlocked(
+            address(sourceUSDT),
+            recipient,
+            unlockAmount,
+            ARBITRUM_CHAIN_ID
+        );
+        
+        vm.prank(address(mailbox));
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+        
+        // Verify tokens were unlocked
+        assertEq(sourceUSDT.balanceOf(recipient), recipientBalanceBefore + unlockAmount);
+        assertEq(sourceUSDT.balanceOf(address(bridge)), bridgeBalanceBefore - unlockAmount);
+    }
+
+    function testMessageReplayPrevention() public {
+        uint256 mintAmount = 1000 * 10**6;
+        
+        SyntheticTokenBridge.BridgeMessage memory message = SyntheticTokenBridge.BridgeMessage({
+            messageType: MINT_MESSAGE,
+            token: address(gsUSDT),
+            recipient: recipient,
+            amount: mintAmount,
+            sourceChain: ARBITRUM_CHAIN_ID
+        });
+        
+        bytes memory messageBody = abi.encode(message);
+        bytes32 sender = bytes32(uint256(uint160(address(bridge))));
+        
+        // First call should succeed
+        vm.prank(address(mailbox));
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+        
+        // Second call with same message should revert
+        vm.expectRevert(abi.encodeWithSelector(SyntheticTokenBridge.InvalidMessage.selector));
+        vm.prank(address(mailbox));
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+    }
+
+    function testEmergencyWithdraw() public {
+        uint256 withdrawAmount = 1000 * 10**6;
+        
+        // First, add some tokens to bridge
+        sourceUSDT.mint(address(bridge), withdrawAmount);
+        
+        uint256 ownerBalanceBefore = sourceUSDT.balanceOf(owner);
+        uint256 bridgeBalanceBefore = sourceUSDT.balanceOf(address(bridge));
+        
+        vm.prank(owner);
+        bridge.emergencyWithdraw(address(sourceUSDT), owner, withdrawAmount);
+        
+        assertEq(sourceUSDT.balanceOf(owner), ownerBalanceBefore + withdrawAmount);
+        assertEq(sourceUSDT.balanceOf(address(bridge)), bridgeBalanceBefore - withdrawAmount);
+    }
+
+    function testGetLockedBalance() public {
+        uint256 lockAmount = 2000 * 10**6;
+        
+        // Lock some tokens
+        vm.startPrank(user);
+        sourceUSDT.approve(address(bridge), lockAmount);
+        bridge.lockAndMint(address(sourceUSDT), lockAmount, ARBITRUM_CHAIN_ID, recipient);
+        vm.stopPrank();
+        
+        assertEq(bridge.getLockedBalance(address(sourceUSDT)), lockAmount);
+    }
+
+    // Error testing
+    function testRevert_OnlyMailbox() public {
+        SyntheticTokenBridge.BridgeMessage memory message = SyntheticTokenBridge.BridgeMessage({
+            messageType: MINT_MESSAGE,
+            token: address(gsUSDT),
+            recipient: recipient,
+            amount: 1000 * 10**6,
+            sourceChain: ARBITRUM_CHAIN_ID
+        });
+        
+        bytes memory messageBody = abi.encode(message);
+        bytes32 sender = bytes32(uint256(uint160(address(bridge))));
+        
+        vm.expectRevert(abi.encodeWithSelector(SyntheticTokenBridge.OnlyMailbox.selector));
+        vm.prank(user);
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+    }
+
+    function testRevert_TokenNotSupported() public {
+        address unsupportedToken = address(0x999);
+        
+        vm.expectRevert(abi.encodeWithSelector(
+            SyntheticTokenBridge.TokenNotSupported.selector,
+            unsupportedToken
+        ));
+        vm.prank(user);
+        bridge.lockAndMint(unsupportedToken, 1000, ARBITRUM_CHAIN_ID, recipient);
+    }
+
+    function testRevert_UnsupportedChain() public {
+        uint32 unsupportedChain = 999999;
+        uint256 amount = 1000 * 10**6;
+        
+        // Approve tokens first so we get to the UnsupportedChain check
+        vm.prank(user);
+        sourceUSDT.approve(address(bridge), amount);
+        
+        vm.expectRevert(abi.encodeWithSelector(
+            SyntheticTokenBridge.UnsupportedChain.selector,
+            unsupportedChain
+        ));
+        vm.prank(user);
+        bridge.lockAndMint(address(sourceUSDT), amount, unsupportedChain, recipient);
+    }
+
+    function testRevert_InsufficientApproval() public {
+        uint256 lockAmount = 1000 * 10**6;
+        
+        // Don't approve enough tokens
+        vm.prank(user);
+        sourceUSDT.approve(address(bridge), lockAmount - 1);
+        
+        vm.expectRevert();
+        vm.prank(user);
+        bridge.lockAndMint(address(sourceUSDT), lockAmount, ARBITRUM_CHAIN_ID, recipient);
+    }
+
+    function testRevert_OnlyOwner_EmergencyWithdraw() public {
+        vm.expectRevert();
+        vm.prank(user);
+        bridge.emergencyWithdraw(address(sourceUSDT), user, 1000);
+    }
+
+    function testRevert_InvalidMessageType() public {
+        SyntheticTokenBridge.BridgeMessage memory message = SyntheticTokenBridge.BridgeMessage({
+            messageType: 99, // Invalid message type
+            token: address(gsUSDT),
+            recipient: recipient,
+            amount: 1000 * 10**6,
+            sourceChain: ARBITRUM_CHAIN_ID
+        });
+        
+        bytes memory messageBody = abi.encode(message);
+        bytes32 sender = bytes32(uint256(uint160(address(bridge))));
+        
+        vm.expectRevert(abi.encodeWithSelector(SyntheticTokenBridge.InvalidMessage.selector));
+        vm.prank(address(mailbox));
+        bridge.handle(ARBITRUM_CHAIN_ID, sender, messageBody);
+    }
+}
