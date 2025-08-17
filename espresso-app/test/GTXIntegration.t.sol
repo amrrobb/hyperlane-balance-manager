@@ -75,8 +75,19 @@ contract GTXIntegrationTest is Test {
         
         // Setup token mappings
         tokenRegistry.registerSyntheticToken(address(gsUSDT));
+        tokenRegistry.addTokenMapping(
+            address(gsUSDT),
+            SOURCE_CHAIN_ID,
+            address(usdt),
+            6, // USDT decimals
+            6, // gsUSDT decimals
+            "USDT" // source symbol
+        );
         balanceManager.addSyntheticToken(address(gsUSDT));
         chainBalanceManager.addToken(address(usdt), address(gsUSDT));
+        
+        // Register ChainBalanceManager with BalanceManager for cross-chain communication
+        balanceManager.addSupportedChain(SOURCE_CHAIN_ID, address(chainBalanceManager));
         
         // Setup authorized operator
         balanceManager.setAuthorizedOperator(operator, true);
@@ -108,7 +119,7 @@ contract GTXIntegrationTest is Test {
         vm.stopPrank();
         
         // 3. Operator can lock tokens for trading
-        vm.prank(operator);
+        vm.startPrank(operator);
         balanceManager.lockTokens(user, address(gsUSDT), bridgeAmount);
         
         // Check locked balance
@@ -116,21 +127,22 @@ contract GTXIntegrationTest is Test {
         assertEq(balanceManager.balanceOf(user, tokenId), 0);
         
         // 4. Operator unlocks tokens
-        vm.prank(operator);
         balanceManager.unlockTokens(user, address(gsUSDT), bridgeAmount);
+        vm.stopPrank();
         
         // Check unlocked
         assertEq(balanceManager.lockedBalanceOf(user, operator, tokenId), 0);
         assertEq(balanceManager.balanceOf(user, tokenId), bridgeAmount);
         
         // 5. User withdraws back to source chain
-        vm.prank(user);
+        vm.startPrank(user);
         balanceManager.requestWithdraw(
             address(gsUSDT),
             bridgeAmount,
             SOURCE_CHAIN_ID,
             user
         );
+        vm.stopPrank();
         
         // Simulate cross-chain withdraw message
         _simulateWithdrawMessage(user, bridgeAmount);
@@ -150,8 +162,9 @@ contract GTXIntegrationTest is Test {
         // Try to lock with unauthorized operator
         address unauthorized = address(0x999);
         vm.expectRevert();
-        vm.prank(unauthorized);
+        vm.startPrank(unauthorized);
         balanceManager.lockTokens(user, address(gsUSDT), amount);
+        vm.stopPrank();
     }
     
     function testNonceIncrement() public {
@@ -169,6 +182,9 @@ contract GTXIntegrationTest is Test {
     
     // Helper functions
     function _bridgeToSynthetic(address _user, uint256 _amount) internal {
+        // Stop any active prank first
+        vm.stopPrank();
+        
         vm.startPrank(_user);
         usdt.approve(address(chainBalanceManager), _amount);
         chainBalanceManager.deposit(address(usdt), _amount);
@@ -179,6 +195,9 @@ contract GTXIntegrationTest is Test {
     }
     
     function _simulateCrossChainMessage(address _user, uint256 _amount) internal {
+        // Get the nonce that was used for the bridge operation (current nonce - 1)
+        uint256 usedNonce = chainBalanceManager.userNonces(_user) - 1;
+        
         // Simulate receiving cross-chain message on BalanceManager
         ChainBalanceManager.DepositNotification memory message = ChainBalanceManager.DepositNotification({
             messageType: 2,
@@ -186,10 +205,13 @@ contract GTXIntegrationTest is Test {
             user: _user,
             amount: _amount,
             sourceChainId: SOURCE_CHAIN_ID,
-            nonce: chainBalanceManager.userNonces(_user)
+            nonce: usedNonce
         });
         
         bytes memory messageBody = abi.encode(message);
+        
+        // Stop any active prank before starting mailbox prank
+        vm.stopPrank();
         
         // Call handle function as mailbox
         vm.prank(address(mailbox));
@@ -197,6 +219,9 @@ contract GTXIntegrationTest is Test {
     }
     
     function _simulateWithdrawMessage(address _user, uint256 _amount) internal {
+        // Get the nonce that was used for the withdraw operation (current nonce - 1)
+        uint256 usedNonce = balanceManager.userNonces(_user) - 1;
+        
         // Simulate receiving withdraw message on ChainBalanceManager
         BalanceManager.WithdrawMessage memory message = BalanceManager.WithdrawMessage({
             messageType: 1,
@@ -204,10 +229,13 @@ contract GTXIntegrationTest is Test {
             recipient: _user,
             amount: _amount,
             targetChainId: SOURCE_CHAIN_ID,
-            nonce: balanceManager.userNonces(_user)
+            nonce: usedNonce
         });
         
         bytes memory messageBody = abi.encode(message);
+        
+        // Stop any active prank before starting mailbox prank
+        vm.stopPrank();
         
         // Call handle function as mailbox
         vm.prank(address(mailbox));

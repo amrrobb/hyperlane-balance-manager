@@ -29,6 +29,68 @@ test-fork: check-env
 	@echo "Running cross-chain fork tests..."
 	forge test --match-contract ForkTest -vv
 
+# Cross-chain interaction demos
+demo-deposit: check-env
+	@echo "=== Running Cross-Chain Deposit Demo on Arbitrum ==="
+	forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig "runDeposit()" \
+		--rpc-url arbitrum_sepolia \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+demo-withdraw: check-env
+	@echo "=== Running Cross-Chain Withdraw Demo on Rari ==="
+	forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig "runWithdraw()" \
+		--rpc-url rari_testnet \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+demo-verify: check-env
+	@echo "=== Verifying Unlock Status on Arbitrum ==="
+	forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig "runVerifyUnlock()" \
+		--rpc-url arbitrum_sepolia \
+		--private-key $(PRIVATE_KEY)
+
+# Individual cross-chain scripts
+deposit-arbitrum: check-env
+	@echo "Depositing tokens on Arbitrum..."
+	forge script script/cross-chain/DepositAndMint.s.sol \
+		--rpc-url arbitrum_sepolia \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+withdraw-rari: check-env
+	@echo "Withdrawing tokens from Rari..."
+	forge script script/cross-chain/WithdrawAndUnlock.s.sol \
+		--rpc-url rari_testnet \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+verify-balance-rari: check-env
+	@echo "Checking synthetic token balances on Rari..."
+	forge script script/cross-chain/VerifyBalance.s.sol \
+		--rpc-url rari_testnet
+
+verify-unlock-arbitrum: check-env
+	@echo "Checking unlocked token status on Arbitrum..."
+	forge script script/cross-chain/VerifyWithdraw.s.sol \
+		--rpc-url arbitrum_sepolia
+
+# Complete demo flow with instructions
+demo-complete: check-env
+	@echo "=========================================="
+	@echo "GTX Cross-Chain Demo - Complete Flow"
+	@echo "=========================================="
+	@echo ""
+	@echo "This demo will guide you through:"
+	@echo "1. Depositing USDT on Arbitrum"
+	@echo "2. Minting gsUSDT on Rari"
+	@echo "3. Withdrawing gsUSDT from Rari" 
+	@echo "4. Unlocking USDT on Arbitrum"
+	@echo ""
+	@echo "Step 1: Run 'make demo-deposit'"
+	@echo "Step 2: Wait 2-5 minutes for message delivery"
+	@echo "Step 3: Run 'make demo-withdraw'"
+	@echo "Step 4: Wait 2-5 minutes for message delivery"  
+	@echo "Step 5: Run 'make demo-verify'"
+	@echo ""
+	@echo "Ready to start? Run: make demo-deposit"
+
 # Lint the code
 lint:
 	forge fmt --check
