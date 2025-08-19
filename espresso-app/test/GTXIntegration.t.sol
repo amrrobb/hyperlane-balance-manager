@@ -9,6 +9,7 @@ import {SyntheticTokenFactory} from "../src/SyntheticTokenFactory.sol";
 import {TokenRegistry} from "../src/TokenRegistry.sol";
 import {HelperTestnet} from "../src/HelperTestnet.sol";
 import {MockERC20} from "../src/mock/MockERC20.sol";
+import {HyperlaneMessages} from "../src/library/HyperlaneMessages.sol";
 
 /**
  * @title GTX Integration Test
@@ -199,8 +200,8 @@ contract GTXIntegrationTest is Test {
         uint256 usedNonce = chainBalanceManager.userNonces(_user) - 1;
         
         // Simulate receiving cross-chain message on BalanceManager
-        ChainBalanceManager.DepositNotification memory message = ChainBalanceManager.DepositNotification({
-            messageType: 2,
+        HyperlaneMessages.DepositMessage memory message = HyperlaneMessages.DepositMessage({
+            messageType: 2, // DEPOSIT_MESSAGE
             syntheticToken: address(gsUSDT),
             user: _user,
             amount: _amount,
@@ -223,8 +224,8 @@ contract GTXIntegrationTest is Test {
         uint256 usedNonce = balanceManager.userNonces(_user) - 1;
         
         // Simulate receiving withdraw message on ChainBalanceManager
-        BalanceManager.WithdrawMessage memory message = BalanceManager.WithdrawMessage({
-            messageType: 1,
+        HyperlaneMessages.WithdrawMessage memory message = HyperlaneMessages.WithdrawMessage({
+            messageType: 1, // WITHDRAW_MESSAGE
             syntheticToken: address(gsUSDT),
             recipient: _user,
             amount: _amount,

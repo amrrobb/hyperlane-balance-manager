@@ -9,6 +9,7 @@ import {IMailbox} from "../lib/hyperlane-monorepo/solidity/contracts/interfaces/
 import {IMessageRecipient} from "../lib/hyperlane-monorepo/solidity/contracts/interfaces/IMessageRecipient.sol";
 import "./SyntheticToken.sol";
 import "./TokenRegistry.sol";
+import "./library/HyperlaneMessages.sol";
 
 /**
  * @title BalanceManager
@@ -16,6 +17,7 @@ import "./TokenRegistry.sol";
  * Coordinates with ChainBalanceManager contracts on source chains for deposits/withdrawals
  */
 contract BalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
+    using HyperlaneMessages for *;
     using SafeERC20 for IERC20;
 
     // Custom errors
@@ -27,28 +29,6 @@ contract BalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     error InvalidMessage();
     error ChainNotSupported(uint32 chainId);
     error UnauthorizedUser(address user);
-
-    struct WithdrawMessage {
-        uint8 messageType; // 1 = withdraw_request
-        address syntheticToken;
-        address recipient;
-        uint256 amount;
-        uint32 targetChainId;
-        uint256 nonce; // Automatic nonce for replay protection
-    }
-
-    struct DepositMessage {
-        uint8 messageType; // 2 = deposit_notification  
-        address syntheticToken;
-        address user;
-        uint256 amount;
-        uint32 sourceChainId;
-        uint256 nonce; // Automatic nonce for replay protection
-    }
-
-    // Message types
-    uint8 constant WITHDRAW_REQUEST = 1;
-    uint8 constant DEPOSIT_NOTIFICATION = 2;
 
     // User synthetic token balances: user => tokenId => amount  
     mapping(address => mapping(uint256 => uint256)) public balanceOf;
@@ -198,18 +178,18 @@ contract BalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         // Decode message type
         uint8 messageType = abi.decode(_messageBody, (uint8));
 
-        if (messageType == DEPOSIT_NOTIFICATION) {
-            _handleDepositNotification(_origin, _messageBody);
+        if (messageType == HyperlaneMessages.DEPOSIT_MESSAGE) {
+            _handleDepositMessage(_origin, _messageBody);
         } else {
             revert InvalidMessage();
         }
     }
 
     /**
-     * @dev Process deposit notification from source chain
+     * @dev Process deposit message from source chain
      */
-    function _handleDepositNotification(uint32 sourceChainId, bytes calldata messageBody) internal {
-        DepositMessage memory message = abi.decode(messageBody, (DepositMessage));
+    function _handleDepositMessage(uint32 sourceChainId, bytes calldata messageBody) internal {
+        HyperlaneMessages.DepositMessage memory message = abi.decode(messageBody, (HyperlaneMessages.DepositMessage));
         
         uint256 tokenId = tokenToId[message.syntheticToken];
         if (tokenId == 0) {
@@ -272,8 +252,8 @@ contract BalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         emit NonceIncremented(msg.sender, userNonces[msg.sender]);
 
         // Send cross-chain message to ChainBalanceManager
-        WithdrawMessage memory message = WithdrawMessage({
-            messageType: WITHDRAW_REQUEST,
+        HyperlaneMessages.WithdrawMessage memory message = HyperlaneMessages.WithdrawMessage({
+            messageType: HyperlaneMessages.WITHDRAW_MESSAGE,
             syntheticToken: syntheticToken,
             recipient: recipient,
             amount: amount,
@@ -294,7 +274,7 @@ contract BalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     /**
      * @dev Internal function to send withdrawal message
      */
-    function _sendWithdrawMessage(uint32 targetChainId, WithdrawMessage memory message) internal {
+    function _sendWithdrawMessage(uint32 targetChainId, HyperlaneMessages.WithdrawMessage memory message) internal {
         bytes memory messageBody = abi.encode(message);
         bytes32 recipient = bytes32(uint256(uint160(chainBalanceManagers[targetChainId])));
         

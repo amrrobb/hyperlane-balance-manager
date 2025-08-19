@@ -12,7 +12,12 @@
       "Bash(make test-fork:*)",
       "Bash(make deploy-gtx-appchain:*)",
       "Bash(make deploy-gtx-arbitrum:*)",
-      "Bash(make:*)"
+      "Bash(make:*)",
+      "Bash(forge script script/cross-chain/VerifyWithdraw.s.sol --rpc-url arbitrum_sepolia:*)",
+      "Bash(cast call:*)",
+      "Bash(cast send:*)",
+      "Bash(source .env)",
+      "Bash(forge script:*)"
     ],
     "deny": [],
     "ask": []

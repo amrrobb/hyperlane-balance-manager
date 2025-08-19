@@ -6,7 +6,9 @@ import "../lib/openzeppelin-contracts/contracts/utils/ReentrancyGuard.sol";
 import "../lib/openzeppelin-contracts/contracts/token/ERC20/IERC20.sol";
 import "../lib/openzeppelin-contracts/contracts/token/ERC20/utils/SafeERC20.sol";
 import {IMailbox} from "../lib/hyperlane-monorepo/solidity/contracts/interfaces/IMailbox.sol";
-import {IMessageRecipient} from "../lib/hyperlane-monorepo/solidity/contracts/interfaces/IMessageRecipient.sol";
+import {IMessageRecipient} from
+    "../lib/hyperlane-monorepo/solidity/contracts/interfaces/IMessageRecipient.sol";
+import "./library/HyperlaneMessages.sol";
 
 /**
  * @title ChainBalanceManager
@@ -14,6 +16,7 @@ import {IMessageRecipient} from "../lib/hyperlane-monorepo/solidity/contracts/in
  * Manages user deposits and handles cross-chain bridge operations to mint synthetics on Rari
  */
 contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
+    using HyperlaneMessages for *;
     using SafeERC20 for IERC20;
 
     // Custom errors
@@ -22,48 +25,28 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     error TokenNotFound(address token);
     error ZeroAmount();
     error InsufficientBalance(address user, address token, uint256 requested, uint256 available);
-    error InsufficientUnlockedBalance(address user, address token, uint256 requested, uint256 available);
+    error InsufficientUnlockedBalance(
+        address user, address token, uint256 requested, uint256 available
+    );
     error OnlyMailbox();
     error InvalidMessage();
 
-    struct DepositNotification {
-        uint8 messageType; // 2 = deposit_notification
-        address syntheticToken;
-        address user;
-        uint256 amount;
-        uint32 sourceChainId;
-        uint256 nonce; // Automatic nonce for replay protection
-    }
-
-    struct WithdrawMessage {
-        uint8 messageType; // 1 = withdraw_request
-        address syntheticToken;
-        address recipient;
-        uint256 amount;
-        uint32 targetChainId;
-        uint256 nonce; // Automatic nonce for replay protection
-    }
-
-    // Message types
-    uint8 constant WITHDRAW_REQUEST = 1;
-    uint8 constant DEPOSIT_NOTIFICATION = 2;
-
     // User balances: user => token => amount
     mapping(address => mapping(address => uint256)) public balanceOf;
-    
+
     // Unlocked balances (ready for withdrawal): user => token => amount
     mapping(address => mapping(address => uint256)) public unlockedBalanceOf;
-    
+
     // Whitelisted tokens
     mapping(address => bool) public whitelistedTokens;
     address[] public tokenList;
-    
+
     // Source token to synthetic token mapping
     mapping(address => address) public sourceToSynthetic;
-    
-    // Reverse mapping: synthetic token to source token  
+
+    // Reverse mapping: synthetic token to source token
     mapping(address => address) public syntheticToSource;
-    
+
     // User nonces for replay protection
     mapping(address => uint256) public userNonces;
 
@@ -83,12 +66,23 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     event Unlock(address indexed user, address indexed token, uint256 amount);
     event Withdraw(address indexed user, address indexed token, uint256 amount);
     event Claim(address indexed user, address indexed token, uint256 amount);
-    event BridgeToSynthetic(address indexed user, address indexed token, uint256 amount, uint32 indexed destinationDomain);
-    event UnlockFromMessage(address indexed user, address indexed token, uint256 amount, uint32 indexed sourceDomain);
-    event DestinationConfigUpdated(uint32 indexed destinationDomain, address indexed destinationReceiver);
+    event BridgeToSynthetic(
+        address indexed user,
+        address indexed token,
+        uint256 amount,
+        uint32 indexed destinationDomain
+    );
+    event UnlockFromMessage(
+        address indexed user, address indexed token, uint256 amount, uint32 indexed sourceDomain
+    );
+    event DestinationConfigUpdated(
+        uint32 indexed destinationDomain, address indexed destinationReceiver
+    );
     event NonceIncremented(address indexed user, uint256 newNonce);
 
-    modifier onlyWhitelistedToken(address token) {
+    modifier onlyWhitelistedToken(
+        address token
+    ) {
         if (!whitelistedTokens[token] && token != address(0)) {
             revert TokenNotWhitelisted(token);
         }
@@ -115,7 +109,10 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     /**
      * @dev Update destination chain configuration
      */
-    function setDestinationConfig(uint32 _destinationDomain, address _destinationReceiver) external onlyOwner {
+    function setDestinationConfig(
+        uint32 _destinationDomain,
+        address _destinationReceiver
+    ) external onlyOwner {
         destinationDomain = _destinationDomain;
         destinationReceiver = _destinationReceiver;
         emit DestinationConfigUpdated(_destinationDomain, _destinationReceiver);
@@ -128,25 +125,27 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         if (whitelistedTokens[sourceToken]) {
             revert TokenAlreadyWhitelisted(sourceToken);
         }
-        
+
         whitelistedTokens[sourceToken] = true;
         tokenList.push(sourceToken);
         sourceToSynthetic[sourceToken] = syntheticToken;
         syntheticToSource[syntheticToken] = sourceToken;
-        
+
         emit TokenWhitelisted(sourceToken);
     }
 
     /**
      * @dev Remove whitelisted token
      */
-    function removeToken(address token) external onlyOwner {
+    function removeToken(
+        address token
+    ) external onlyOwner {
         if (!whitelistedTokens[token]) {
             revert TokenNotFound(token);
         }
-        
+
         whitelistedTokens[token] = false;
-        
+
         // Remove from tokenList array
         for (uint256 i = 0; i < tokenList.length; i++) {
             if (tokenList[i] == token) {
@@ -155,14 +154,17 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
                 break;
             }
         }
-        
+
         emit TokenRemoved(token);
     }
 
     /**
      * @dev Deposit tokens to vault (stores balance locally)
      */
-    function deposit(address token, uint256 amount) external payable nonReentrant onlyWhitelistedToken(token) {
+    function deposit(
+        address token,
+        uint256 amount
+    ) external payable nonReentrant onlyWhitelistedToken(token) {
         if (amount == 0) {
             revert ZeroAmount();
         }
@@ -177,7 +179,7 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         }
 
         balanceOf[msg.sender][token] += amount;
-        
+
         emit Deposit(msg.sender, token, amount);
     }
 
@@ -185,7 +187,10 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
      * @dev Bridge tokens to destination chain for synthetic minting
      * This sends a message to destination chain to mint synthetic tokens for the user
      */
-    function bridgeToSynthetic(address token, uint256 amount) external nonReentrant onlyWhitelistedToken(token) {
+    function bridgeToSynthetic(
+        address token,
+        uint256 amount
+    ) external nonReentrant onlyWhitelistedToken(token) {
         if (amount == 0) {
             revert ZeroAmount();
         }
@@ -208,8 +213,8 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         emit NonceIncremented(msg.sender, userNonces[msg.sender]);
 
         // Prepare cross-chain message to notify BalanceManager on destination chain
-        DepositNotification memory message = DepositNotification({
-            messageType: DEPOSIT_NOTIFICATION,
+        HyperlaneMessages.DepositMessage memory message = HyperlaneMessages.DepositMessage({
+            messageType: HyperlaneMessages.DEPOSIT_MESSAGE,
             syntheticToken: syntheticToken,
             user: msg.sender,
             amount: amount,
@@ -236,16 +241,17 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         bytes calldata _messageBody
     ) external onlyMailbox {
         // Decode message
-        WithdrawMessage memory message = abi.decode(_messageBody, (WithdrawMessage));
-        
+        HyperlaneMessages.WithdrawMessage memory message =
+            abi.decode(_messageBody, (HyperlaneMessages.WithdrawMessage));
+
         // Generate message ID for tracking
         bytes32 messageId = keccak256(abi.encodePacked(_origin, _sender, _messageBody));
-        
+
         // Prevent replay attacks
         if (processedMessages[messageId]) revert InvalidMessage();
         processedMessages[messageId] = true;
 
-        if (message.messageType == WITHDRAW_REQUEST) {
+        if (message.messageType == HyperlaneMessages.WITHDRAW_MESSAGE) {
             _handleWithdrawRequest(message, _origin);
         } else {
             revert InvalidMessage();
@@ -255,13 +261,16 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     /**
      * @dev Handle withdraw request from Rari (synthetic burn → unlock original)
      */
-    function _handleWithdrawRequest(WithdrawMessage memory message, uint32 sourceDomain) internal {
+    function _handleWithdrawRequest(
+        HyperlaneMessages.WithdrawMessage memory message,
+        uint32 sourceDomain
+    ) internal {
         // Get the source token from synthetic token mapping
         address sourceToken = syntheticToSource[message.syntheticToken];
         if (sourceToken == address(0)) {
             revert TokenNotFound(message.syntheticToken);
         }
-        
+
         // Unlock tokens for the user
         unlockedBalanceOf[message.recipient][sourceToken] += message.amount;
 
@@ -302,7 +311,9 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         }
 
         if (unlockedBalanceOf[msg.sender][token] < amount) {
-            revert InsufficientUnlockedBalance(msg.sender, token, amount, unlockedBalanceOf[msg.sender][token]);
+            revert InsufficientUnlockedBalance(
+                msg.sender, token, amount, unlockedBalanceOf[msg.sender][token]
+            );
         }
 
         unlockedBalanceOf[msg.sender][token] -= amount;
@@ -328,11 +339,15 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
     /**
      * @dev Get user's current nonce for replay protection
      */
-    function getUserNonce(address user) external view returns (uint256) {
+    function getUserNonce(
+        address user
+    ) external view returns (uint256) {
         return userNonces[user];
     }
 
-    function isTokenWhitelisted(address token) external view returns (bool) {
+    function isTokenWhitelisted(
+        address token
+    ) external view returns (bool) {
         return whitelistedTokens[token] || token == address(0); // ETH is always allowed
     }
 
@@ -344,7 +359,9 @@ contract ChainBalanceManager is Ownable, ReentrancyGuard, IMessageRecipient {
         return tokenList.length;
     }
 
-    function isMessageProcessed(bytes32 messageId) external view returns (bool) {
+    function isMessageProcessed(
+        bytes32 messageId
+    ) external view returns (bool) {
         return processedMessages[messageId];
     }
 }

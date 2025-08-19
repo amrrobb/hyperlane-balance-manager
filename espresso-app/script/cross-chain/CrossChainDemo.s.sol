@@ -115,12 +115,12 @@ contract CrossChainDemo is Script {
         
         vm.stopBroadcast();
         
-        console.log("✅ Deposit completed!");
+        console.log("[SUCCESS] Deposit completed!");
         console.log("User nonce:", userNonce);
         console.log("");
-        console.log("⏳ Waiting for Hyperlane message delivery...");
+        console.log("[WAITING] Hyperlane message delivery...");
         console.log("Next: Run verification on Rari in 2-5 minutes");
-        console.log("Command: forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig \"runWithdraw()\" --rpc-url $RARI_TESTNET_RPC --broadcast --private-key $PRIVATE_KEY");
+        console.log("Command: forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig \"runWithdraw()\" --rpc-url rari_testnet --broadcast --private-key $PRIVATE_KEY");
     }
     
     function _verifyMintAndWithdraw() internal {
@@ -141,13 +141,13 @@ contract CrossChainDemo is Script {
         console.log("gsUSDT Balance:", syntheticBalance);
         
         if (syntheticBalance == 0) {
-            console.log("❌ No synthetic tokens found!");
+            console.log("[ERROR] No synthetic tokens found!");
             console.log("Either the message hasn't arrived yet, or deposit failed.");
             console.log("Wait a few more minutes and try again.");
             return;
         }
         
-        console.log("✅ Synthetic tokens received!");
+        console.log("[SUCCESS] Synthetic tokens received!");
         console.log("");
         
         // Calculate withdrawal amount (withdraw half for demo)
@@ -171,13 +171,13 @@ contract CrossChainDemo is Script {
         
         vm.stopBroadcast();
         
-        console.log("✅ Withdrawal request completed!");
+        console.log("[SUCCESS] Withdrawal request completed!");
         console.log("User nonce:", userNonce);
         console.log("Remaining gsUSDT balance:", remainingBalance);
         console.log("");
-        console.log("⏳ Waiting for Hyperlane message delivery...");
+        console.log("[WAITING] Hyperlane message delivery...");
         console.log("Next: Verify unlock on Arbitrum in 2-5 minutes");
-        console.log("Command: forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig \"runVerifyUnlock()\" --rpc-url $ARBITRUM_SEPOLIA_RPC --private-key $PRIVATE_KEY");
+        console.log("Command: forge script script/cross-chain/CrossChainDemo.s.sol:CrossChainDemo --sig \"runVerifyUnlock()\" --rpc-url arbitrum_sepolia --private-key $PRIVATE_KEY");
     }
     
     function _verifyUnlock() internal view {
@@ -199,13 +199,13 @@ contract CrossChainDemo is Script {
         console.log("Current wallet balance:", walletBalance);
         
         if (unlockedBalance > 0) {
-            console.log("✅ Tokens unlocked successfully!");
+            console.log("[SUCCESS] Tokens unlocked successfully!");
             console.log("");
             console.log("To withdraw to your wallet:");
             console.log("cast send %s \"withdraw(address,uint256)\" %s %s \\", arbitrum.chainBalanceManager, arbitrum.usdt, unlockedBalance);
-            console.log("  --rpc-url $ARBITRUM_SEPOLIA_RPC --private-key $PRIVATE_KEY");
+            console.log("  --rpc-url arbitrum_sepolia --private-key $PRIVATE_KEY");
         } else {
-            console.log("❌ No unlocked tokens found!");
+            console.log("[ERROR] No unlocked tokens found!");
             console.log("Either the message hasn't arrived yet, or withdrawal failed.");
             console.log("Wait a few more minutes and try again.");
         }
@@ -213,9 +213,9 @@ contract CrossChainDemo is Script {
         console.log("");
         console.log("=== DEMO COMPLETED ===");
         console.log("Successfully demonstrated:");
-        console.log("1. ✅ Deposit USDT on Arbitrum");
-        console.log("2. ✅ Cross-chain mint gsUSDT on Rari");
-        console.log("3. ✅ Withdraw gsUSDT from Rari");
-        console.log("4. ✅ Cross-chain unlock USDT on Arbitrum");
+        console.log("1. [OK] Deposit USDT on Arbitrum");
+        console.log("2. [OK] Cross-chain mint gsUSDT on Rari");
+        console.log("3. [OK] Withdraw gsUSDT from Rari");
+        console.log("4. [OK] Cross-chain unlock USDT on Arbitrum");
     }
 }

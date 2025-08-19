@@ -1,0 +1,114 @@
+# Scripts That Can Be Removed
+
+## REDUNDANT SCRIPTS (Multiple versions of same functionality)
+
+### Cross-Chain Deposit Scripts (KEEP ONLY ONE)
+1. **script/cross-chain/DepositAndMint.s.sol** - Generic deposit script for Arbitrum
+   - REASON: Redundant with DepositFromAppchain.s.sol and TestDeposit.s.sol
+   - RECOMMENDATION: Keep this one as it's the most generic
+
+2. **script/cross-chain/DepositFromAppchain.s.sol** - Appchain-specific deposit  
+   - REASON: Redundant with DepositAndMint.s.sol (same functionality, different hardcoded addresses)
+   - RECOMMENDATION: Remove - functionality covered by generic script
+
+3. **script/cross-chain/DepositFromRise.s.sol** - Rise-specific deposit
+   - REASON: Redundant with DepositAndMint.s.sol (same functionality, different hardcoded addresses)
+   - RECOMMENDATION: Remove - functionality covered by generic script
+
+4. **script/cross-chain/TestDeposit.s.sol** - Another deposit test script
+   - REASON: Redundant with DepositAndMint.s.sol
+   - RECOMMENDATION: Remove - duplicate functionality
+
+### Demo Scripts (CONSOLIDATE)
+5. **script/cross-chain/CrossChainDemo.s.sol** - Complete flow demo
+   - REASON: Might be redundant with individual scripts + Makefile commands
+   - RECOMMENDATION: Keep if it provides unique all-in-one demo value, otherwise remove
+
+### Manual Testing Scripts (OUTDATED)
+6. **script/cross-chain/TestManualDelivery.s.sol** - Manual message delivery testing
+   - REASON: Likely outdated testing approach, not needed for production
+   - RECOMMENDATION: Remove - manual testing not needed with proper relayer
+
+## CONFIGURATION SCRIPTS (OUTDATED)
+
+### Old Configuration Scripts
+7. **script/ConfigureChainBalanceManager.s.sol** - Individual chain configuration
+   - REASON: Superseded by SetupNewBalanceManager.s.sol which does comprehensive setup
+   - RECOMMENDATION: Remove - functionality replaced by newer script
+
+8. **script/ConfigureCrossChain.s.sol** - Cross-chain configuration
+   - REASON: Superseded by SetupNewBalanceManager.s.sol
+   - RECOMMENDATION: Remove - functionality replaced by newer script
+
+### Setup Scripts (KEEP MINIMAL SET)
+9. **script/setup/WhitelistTokens.s.sol** - Token whitelisting
+   - REASON: Functionality likely covered by SetupNewBalanceManager.s.sol
+   - RECOMMENDATION: Check if still needed, remove if redundant
+
+10. **script/setup/SetupAll.s.sol** - Instructions-only script
+    - REASON: Just prints instructions, doesn't execute anything
+    - RECOMMENDATION: Remove - instructions should be in README or Makefile
+
+## LEGACY SCRIPTS (PRE-GTX)
+
+### Old Counter Contract Scripts
+11. **script/Deploy.s.sol** - Deploys Counter contract
+    - REASON: Legacy from before GTX system, not used in production
+    - RECOMMENDATION: Remove - Counter contract not part of GTX system
+
+12. **script/SendMessage.s.sol** - Sends Counter messages
+    - REASON: Legacy Counter contract functionality
+    - RECOMMENDATION: Remove - Counter contract not part of GTX system
+
+## UTILITY SCRIPTS (KEEP)
+
+### Mock Token Scripts (KEEP)
+- **script/DeployMockTokens.s.sol** - KEEP: Still needed for testing
+- **script/MintMockTokens.s.sol** - KEEP: Still needed for testing
+
+### Core Deployment Scripts (KEEP)
+- **script/DeployRari.s.sol** - KEEP: Core BalanceManager deployment
+- **script/DeploySourceChain.s.sol** - KEEP: Core ChainBalanceManager deployment
+
+### Current Configuration Scripts (KEEP)
+- **script/setup/SetupNewBalanceManager.s.sol** - KEEP: Current comprehensive setup
+- **script/setup/UpdateChainBalanceManagers.s.sol** - KEEP: Minimal update script
+
+### Verification Scripts (KEEP)
+- **script/cross-chain/VerifyBalance.s.sol** - KEEP: Essential for testing
+- **script/cross-chain/VerifyWithdraw.s.sol** - KEEP: Essential for testing
+- **script/cross-chain/WithdrawAndUnlock.s.sol** - KEEP: Core withdraw functionality
+
+### JavaScript Utilities (KEEP)
+- **script/UpdateDeployedContracts.js** - KEEP: Utility for updating contract addresses
+
+## SUMMARY
+
+**REMOVE (12 scripts):**
+1. DepositFromAppchain.s.sol
+2. DepositFromRise.s.sol  
+3. TestDeposit.s.sol
+4. CrossChainDemo.s.sol (if not providing unique value)
+5. TestManualDelivery.s.sol
+6. ConfigureChainBalanceManager.s.sol
+7. ConfigureCrossChain.s.sol
+8. WhitelistTokens.s.sol (check first)
+9. SetupAll.s.sol
+10. Deploy.s.sol
+11. SendMessage.s.sol
+12. (Cross-chain README.md could be simplified)
+
+**KEEP (9 scripts):**
+1. DepositAndMint.s.sol (generic deposit)
+2. WithdrawAndUnlock.s.sol (withdraw)
+3. VerifyBalance.s.sol (verification)
+4. VerifyWithdraw.s.sol (verification)
+5. DeployRari.s.sol (core deployment)
+6. DeploySourceChain.s.sol (core deployment)
+7. DeployMockTokens.s.sol (testing)
+8. MintMockTokens.s.sol (testing)
+9. SetupNewBalanceManager.s.sol (configuration)
+10. UpdateChainBalanceManagers.s.sol (configuration)
+11. UpdateDeployedContracts.js (utility)
+
+This reduces the script count from ~20 to ~11 scripts, eliminating redundancy while keeping essential functionality.

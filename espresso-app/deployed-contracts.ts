@@ -12,15 +12,15 @@ export interface DeployedContracts {
 export const deployedContracts: DeployedContracts = {
   // Rari Testnet (Host Chain) - Chain ID: 1918988905
   1918988905: {
-    // Core trading contracts
-    BalanceManager: "0x6B40180257ff6a4be782db5D847d125d3dbf6967",
-    TokenRegistry: "0x74078Bc45E3e208bEB4b74522Ab193dCF071d93f",
-    SyntheticTokenFactory: "0x0BCCeFA37491663783bD19EeDC38ccd6EC8D3A35",
+    // Core trading contracts (UPDATED - Fixed struct encoding)
+    BalanceManager: "0xDf997311A013F15Df5264172f3a448B14917CFE8",
+    TokenRegistry: "0x13013075DFc0793f2C6E258d9a3c40881E6DA43F",
+    SyntheticTokenFactory: "0xe14c4c8c13655Cdd6A537054c06423Bf64655B51",
     
-    // Synthetic tokens
-    gsUSDT: "0xdc24D265fd29597d29A2bC6311614B1e06a12687",
-    gsWETH: "0xf421eFEf1a7C4ddF4aD13d486DE5442E6249237a",
-    gsWBTC: "0xFC2b33A33E4C90Bcd327e51b9e7167672152Dd3f",
+    // Synthetic tokens (NEW - Fixed encoding)
+    gsUSDT: "0x8bA339dDCC0c7140dC6C2E268ee37bB308cd4C68",
+    gsWETH: "0xC7A1777e80982E01e07406e6C6E8B30F5968F836",
+    gsWBTC: "0x996BB75Aa83EAF0Ee2916F3fb372D16520A99eEF",
     
     // Helper contracts
     HelperTestnet: "0xdaE97900D4B184c5D2012dcdB658c008966466DD"

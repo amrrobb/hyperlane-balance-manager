@@ -91,6 +91,58 @@ demo-complete: check-env
 	@echo ""
 	@echo "Ready to start? Run: make demo-deposit"
 
+# Token whitelisting setup
+setup-rari: check-env
+	@echo "Setting up Rari (Host Chain)..."
+	forge script script/setup/WhitelistTokens.s.sol --sig "setupRari()" \
+		--rpc-url rari_testnet \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+setup-arbitrum: check-env
+	@echo "Setting up Arbitrum (Source Chain)..."
+	forge script script/setup/WhitelistTokens.s.sol --sig "setupArbitrum()" \
+		--rpc-url arbitrum_sepolia \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+setup-rise: check-env
+	@echo "Setting up Rise (Source Chain)..."
+	forge script script/setup/WhitelistTokens.s.sol --sig "setupRise()" \
+		--rpc-url rise_sepolia \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+setup-appchain: check-env
+	@echo "Setting up Appchain (Source Chain)..."
+	forge script script/setup/WhitelistTokens.s.sol --sig "setupAppchain()" \
+		--rpc-url appchain_testnet \
+		--broadcast --private-key $(PRIVATE_KEY)
+
+# Complete setup instructions
+setup-all-chains: check-env
+	@echo "=========================================="
+	@echo "GTX Token Whitelisting Setup"
+	@echo "=========================================="
+	@echo ""
+	@echo "Run these commands in order:"
+	@echo ""
+	@echo "1. make setup-rari      # Setup host chain (Rari)"
+	@echo "2. make setup-arbitrum  # Setup Arbitrum source chain"
+	@echo "3. make setup-rise      # Setup Rise source chain"
+	@echo "4. make setup-appchain  # Setup Appchain source chain"
+	@echo ""
+	@echo "This will whitelist USDT, WETH, and WBTC on all chains"
+	@echo "and configure cross-chain token mappings."
+	@echo ""
+	@echo "Ready to start? Run: make setup-rari"
+
+# Check setup status
+check-setup: check-env
+	@echo "Checking setup status across all chains..."
+	@echo "Rari synthetic tokens:"
+	forge script script/cross-chain/VerifyBalance.s.sol --rpc-url rari_testnet
+	@echo ""
+	@echo "Arbitrum whitelisted tokens:"
+	forge script script/cross-chain/VerifyWithdraw.s.sol --rpc-url arbitrum_sepolia
+
 # Lint the code
 lint:
 	forge fmt --check
@@ -241,6 +293,32 @@ mint-tokens-appchain: check-env
 faucet-tokens: check-env
 	forge script script/MintMockTokens.s.sol:MintMockTokensScript --sig "faucet()" --rpc-url $(network) --private-key $(PRIVATE_KEY) --broadcast
 
+# Configure new BalanceManager with all source chains and update ChainBalanceManagers
+configure-new-balancemanager: check-env
+	@echo "Configuring new BalanceManager with all source chains..."
+	forge script script/setup/SetupNewBalanceManager.s.sol:SetupNewBalanceManager --broadcast
+
+
+# Update only ChainBalanceManagers to point to new BalanceManager
+update-chain-balance-managers: check-env
+	@echo "Updating ChainBalanceManagers to point to new BalanceManager..."
+	forge script script/setup/UpdateChainBalanceManagers.s.sol:UpdateChainBalanceManagers --broadcast
+
+# Complete contract configuration after deployment
+configure-contracts: check-env
+	@echo "Configuring all contracts with mappings, tokens, and cross-chain setup..."
+	forge script script/setup/ConfigureContracts.s.sol:ConfigureContracts --broadcast
+
+# Setup TokenRegistry with synthetic tokens and mappings
+setup-token-registry: check-env
+	@echo "Setting up TokenRegistry with synthetic tokens and cross-chain mappings..."
+	forge script script/setup/SetupTokenRegistry.s.sol:SetupTokenRegistry --broadcast
+
+# Update ChainBalanceManager token mappings (quick fix)
+update-mappings: check-env
+	@echo "Updating ChainBalanceManager token mappings with correct gsToken addresses..."
+	forge script script/setup/UpdateTokenMappings.s.sol:UpdateTokenMappings --broadcast
+
 # Display help information
 help:
 	@echo "=== GTX Cross-Chain Synthetic Token System ==="
@@ -253,6 +331,11 @@ help:
 	@echo "  deploy-gtx-appchain  - Deploy source chain contracts on Appchain Testnet"
 	@echo "  test-gtx             - Run GTX integration tests"
 	@echo "  update-address       - Update deployed contract address (CHAIN=id CONTRACT=name ADDRESS=addr)"
+	@echo ""
+	@echo "GTX Configuration Commands:"
+	@echo "  configure-new-balancemanager  - Configure new BalanceManager with all source chains"
+	@echo "  update-chain-balance-managers - Update only ChainBalanceManagers (minimal)"
+	@echo "  configure-contracts           - Complete setup: tokens, mappings, cross-chain config"
 	@echo ""
 	@echo "Legacy Commands:"
 	@echo "  deploy-rari          - Deploy Counter contract to Rari testnet"

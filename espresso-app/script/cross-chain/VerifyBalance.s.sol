@@ -18,8 +18,10 @@ contract VerifyBalanceScript is Script {
     address constant RARI_GS_WBTC = 0xFC2b33A33E4C90Bcd327e51b9e7167672152Dd3f;
     
     function run() external view {
-        address user = vm.envAddress("USER_ADDRESS");
-        if (user == address(0)) {
+        address user;
+        try vm.envAddress("USER_ADDRESS") returns (address userAddr) {
+            user = userAddr;
+        } catch {
             // Fallback to deployer address
             uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
             user = vm.addr(deployerPrivateKey);
@@ -67,9 +69,9 @@ contract VerifyBalanceScript is Script {
                 console.log("  Contract: %s", syntheticToken);
                 
                 if (balance > 0) {
-                    console.log("  ✅ Available for trading!");
+                    console.log("  [OK] Available for trading!");
                 } else {
-                    console.log("  ⚠️  No balance - deposit tokens from source chain first");
+                    console.log("  [WARNING] No balance - deposit tokens from source chain first");
                 }
                 console.log("");
             }
